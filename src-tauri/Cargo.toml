@@ -1,6 +1,6 @@
 [package]
 name = "gamebridge"
-version = "0.2.0"
+version = "0.3.1"
 description = "A free, open-source Windows game compatibility platform for Apple Silicon Macs"
 authors = ["GameBridge contributors"]
 edition = "2021"

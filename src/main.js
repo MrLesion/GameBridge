@@ -217,5 +217,11 @@ function toast(message) {
   setTimeout(() => { root.innerHTML = ''; }, 3200);
 }
 
-await refresh();
-render();
+refresh()
+  .then(() => {
+    render();
+  })
+  .catch((error) => {
+    console.error('Unable to initialize GameBridge:', error);
+    render();
+  });

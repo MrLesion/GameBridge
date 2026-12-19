@@ -85,3 +85,15 @@ and change planning. See `openspec/config.yaml` for project-wide constraints and
 `openspec/AGENTS.md` for contribution rules.
 
 The active OpenSpec change is `add-native-game-import`. Its implementation is in progress; Windows build/test and Apple Silicon native-picker verification remain outstanding.
+
+
+## OpenSpec: add-runtime-management
+
+The proposed runtime-management change is in `openspec/changes/add-runtime-management/`. It defines a maintained runtime catalog, safe versioned installation, Wine as the first macOS provider, Windows mock behavior, and explicit Apple Silicon validation tasks. This is a specification change; runtime-management functionality is not implemented by this package.
+
+
+## Runtime foundation (0.3.1 development)
+
+The portable Rust runtime foundation currently includes strict version-1 JSON manifest validation, host OS/architecture matching, runtime lifecycle transition rules, and a deterministic mock provider for development tests. Runtime identities are stable `providerId:releaseId` pairs; release versions remain separate metadata.
+
+The mock provider is simulated only: it never downloads or executes Wine. No production Wine release is currently catalogued. A real release must have a verified SHA-256, documented package layout, and completed license/redistribution review before it can be enabled.

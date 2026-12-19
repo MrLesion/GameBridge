@@ -1,9 +1,14 @@
-//! Runtime abstraction. Implementations must be platform-aware and must never
-//! assume that a runtime available on one host is available on another.
+//! Portable runtime contracts and lifecycle logic. No platform-specific runtime
+//! binaries are downloaded, extracted, or executed by this module yet.
 
-use serde::{Deserialize, Serialize};
+pub mod manager;
+pub mod manifest;
+pub mod models;
+pub mod providers;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+use models::HostPlatform;
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeDescriptor {
     pub id: String,
@@ -13,26 +18,12 @@ pub struct RuntimeDescriptor {
     pub availability: RuntimeAvailability,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum RuntimePlatform {
-    MacosAppleSilicon,
-    WindowsDevelopment,
-    Any,
-}
+pub enum RuntimePlatform { MacosAppleSilicon, WindowsDevelopment, Any }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum RuntimeAvailability {
-    Available,
-    NotInstalled,
-    UnsupportedOnHost,
-    NotImplemented,
-}
+pub enum RuntimeAvailability { Available, NotInstalled, UnsupportedOnHost, NotImplemented }
 
-/// The first real provider will be a macOS Wine implementation. Keeping this
-/// contract independent from Tauri lets us test runtime selection on Windows.
-pub trait RuntimeProvider {
-    fn descriptor(&self) -> RuntimeDescriptor;
-    fn is_supported_on_host(&self) -> bool;
-}
+pub fn current_host() -> HostPlatform { HostPlatform::current() }
