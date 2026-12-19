@@ -42,8 +42,10 @@ context: |
   - Frontend: vanilla JavaScript, HTML, and CSS. Do not introduce TypeScript.
   - Backend: Rust, stable toolchain, edition 2021 unless deliberately changed.
   - Frontend build tooling: Vite and npm.
-  - Current game-library persistence: JSON in the application data directory.
-    Do not introduce SQLite until a concrete requirement justifies migration.
+  - Game-library persistence: SQLite in the application data directory, using
+    bundled SQLite for portable Windows development builds. Existing games.json
+    data must be migrated once, transactionally, while retaining the source JSON
+    file as a backup. Compatibility profiles remain JSON files.
   - Native macOS integration and game execution are implemented and tested on
     Apple Silicon macOS. Native macOS builds must be produced on macOS.
 

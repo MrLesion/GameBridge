@@ -1,46 +1,34 @@
-# Design: Native Game Import
+# Design: Native Game Import and Persistent Library
 
-## Overview
+## Context
 
-Extend the existing add-game flow with an explicit executable-selection action. Keep the game-library model and persistence contract independent of the platform file-picker implementation.
+The current Tauri scaffold stores game records in `games.json`, while the frontend accepts a manually typed executable path. The milestone introduces a native picker and SQLite without losing existing user data.
 
-## User Flow
+## Goals / Non-Goals
 
-1. The user chooses to add a game.
-2. The user may enter a display name or select a Windows executable.
-3. The native file picker is restricted to executable files where supported; the selected path is validated again by the backend.
-4. If the display name is blank, GameBridge suggests a name derived from the executable filename.
-5. The user confirms the entry and GameBridge saves it to the existing library.
-6. The library indicates that the game is registered, not necessarily compatible or runnable.
+**Goals:** native `.exe` selection, backend validation, SQLite persistence, one-time JSON migration, name-only entries, and a basic details view.
 
-## Platform Boundaries
+**Non-Goals:** game execution, Wine management, compatibility assessment, storefront integration, and automatic disk scanning.
 
-- Use a native file-selection facility through Tauri's supported plugin/API surface.
-- Keep path validation and game-entry creation in the Rust backend so it is not dependent on frontend validation.
-- Windows can exercise the dialog, validation, and persistence workflow, but this does not make Windows a supported game-execution target.
-- macOS must be tested on Apple Silicon for native dialog behavior and filesystem path handling.
+## Decisions
 
-## Validation
+- Use the official Tauri 2 dialog plugin for native file selection. The frontend filter is a convenience only; the Rust backend remains authoritative for path validation.
+- Use `rusqlite` with its bundled SQLite build so Windows development does not require a separately installed SQLite library. SQLite is public domain; `rusqlite` is MIT. The Tauri dialog plugin follows its upstream license; verify dependency metadata when updating versions.
+- Store game records in `games.sqlite3` under the application data directory. Keep the existing JSON shape (`id`, `name`, `executablePath`, `artwork`, `addedAt`) when serializing across the command boundary.
+- On first startup, if `games.json` exists and the migration marker is absent, parse and import its entries transactionally. Keep the source JSON untouched as a recovery backup. Invalid JSON stops initialization with a clear error rather than silently discarding data.
+- Windows exercises the native dialog, filesystem validation, SQLite and UI. It remains a development host only; the launch action is not implemented.
+- Browser preview retains name-only localStorage support; native file selection and SQLite are desktop-app features.
 
-- Require an existing regular file with a `.exe` extension, case-insensitively, when an executable path is supplied through this import workflow.
-- Reject directories, missing paths, unsupported extensions, and unreadable selections with actionable errors.
-- Preserve name-only library entries through the existing manual-add workflow.
-- Avoid changing the persisted game-entry format unless a necessary field is identified; if it changes, preserve existing `games.json` data.
+## Data Flow
 
-## Dependencies and Licensing
+1. Frontend opens the native dialog and receives a path or cancellation.
+2. Frontend submits the optional name and path to `add_game`.
+3. Rust validates existence, regular-file status, `.exe` extension (case-insensitive), and read access.
+4. Rust derives a name from the executable stem if needed, assigns an ID and timestamp, and inserts the record into SQLite.
+5. The frontend displays the record as `Registered · Not assessed`.
 
-Before adding a Tauri dialog dependency, verify its current version, compatibility with Tauri 2, license, and platform support. Do not introduce a commercial dependency.
+## Risks / Trade-offs
 
-## Testing
-
-### Windows-testable
-- Empty-name and whitespace handling.
-- Executable extension and path validation.
-- Name suggestion from a filename.
-- Existing library persistence and restoration.
-- File-picker workflow in the Windows development build.
-
-### Apple Silicon macOS required
-- Native file-picker integration.
-- macOS path handling and permission behavior.
-- Confirmation that the selected Windows executable is stored as a path only; no claim of execution is made at this stage.
+- macOS privacy and filesystem access behavior still requires Apple Silicon testing. The selected path is stored, not executed.
+- The dialog plugin requires a current Rust toolchain; follow the plugin's documented minimum Rust version when setting up the development environment.
+- SQLite migration must remain idempotent and preserve the original JSON file.

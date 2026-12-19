@@ -10,14 +10,13 @@ use storage::GameStore;
 
 pub fn run() {
     tauri::Builder::default()
-        .manage(Mutex::new(GameStore::default()))
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let app_data = app.path().app_data_dir()?;
             std::fs::create_dir_all(&app_data)?;
-            let store = GameStore::load(app_data.join("games.json"))?;
-            *app.state::<Mutex<GameStore>>()
-                .lock()
-                .map_err(|_| std::io::Error::other("Game store lock poisoned"))? = store;
+            let store = GameStore::open(&app_data.join("games.sqlite3"), &app_data.join("games.json"))
+                .map_err(std::io::Error::other)?;
+            app.manage(Mutex::new(store));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

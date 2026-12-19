@@ -1,5 +1,6 @@
 import './style.css';
 import { invoke } from '@tauri-apps/api/core';
+import { open } from '@tauri-apps/plugin-dialog';
 
 const app = document.querySelector('#app');
 const state = {
@@ -24,14 +25,11 @@ function isTauri() {
 async function refresh() {
   if (!isTauri()) {
     state.games = JSON.parse(localStorage.getItem('gamebridge.games') || '[]');
-    state.systemInfo = { os: 'Browser preview', architecture: navigator.platform || 'Unknown', appVersion: '0.1.0' };
+    state.systemInfo = { os: 'Browser preview', architecture: navigator.platform || 'Unknown', appVersion: '0.2.0' };
     return;
   }
   try {
-    const [games, systemInfo] = await Promise.all([
-      invoke('list_games'),
-      invoke('get_system_info'),
-    ]);
+    const [games, systemInfo] = await Promise.all([invoke('list_games'), invoke('get_system_info')]);
     state.games = games;
     state.systemInfo = systemInfo;
   } catch (error) {
@@ -52,12 +50,9 @@ function gameCard(game) {
     <button class="game-card ${selected ? 'is-selected' : ''}" data-game-id="${escapeHtml(game.id)}">
       <div class="game-art ${game.artwork ? 'has-art' : ''}" ${game.artwork ? `style="background-image:url('${escapeHtml(game.artwork)}')"` : ''}>
         <span class="game-art-placeholder">${escapeHtml((game.name || '?').slice(0, 1).toUpperCase())}</span>
-        <span class="game-status">${game.executablePath ? 'Imported' : 'Needs setup'}</span>
+        <span class="game-status">NOT ASSESSED</span>
       </div>
-      <div class="game-card-info">
-        <strong>${escapeHtml(game.name)}</strong>
-        <span>${escapeHtml(game.executablePath || 'Executable not selected')}</span>
-      </div>
+      <div class="game-card-info"><strong>${escapeHtml(game.name)}</strong><span>${escapeHtml(game.executablePath || 'Executable not selected')}</span></div>
     </button>`;
 }
 
@@ -74,15 +69,8 @@ function render() {
       <aside class="sidebar">
         <div class="brand"><div class="brand-mark">G</div><div><strong>GameBridge</strong><span>WINDOWS GAMING ON MAC</span></div></div>
         <div class="nav-label">WORKSPACE</div>
-        <nav class="navigation">
-          ${navButton('library', 'Library', icons.library)}
-          ${navButton('runtimes', 'Runtimes', icons.runtimes)}
-          ${navButton('compatibility', 'Compatibility', icons.compatibility)}
-        </nav>
-        <div class="sidebar-bottom">
-          ${navButton('settings', 'Settings', icons.settings)}
-          <div class="sidebar-version">GAMEBRIDGE <span>0.1.0 · PREVIEW</span></div>
-        </div>
+        <nav class="navigation">${navButton('library', 'Library', icons.library)}${navButton('runtimes', 'Runtimes', icons.runtimes)}${navButton('compatibility', 'Compatibility', icons.compatibility)}</nav>
+        <div class="sidebar-bottom">${navButton('settings', 'Settings', icons.settings)}<div class="sidebar-version">GAMEBRIDGE <span>0.2.0 · PREVIEW</span></div></div>
       </aside>
       <main class="main-content">
         <header class="topbar"><div class="breadcrumb">GAMEBRIDGE <span>/</span> ${escapeHtml(state.activeView.toUpperCase())}</div><div class="system-pill"><i></i>${escapeHtml(state.systemInfo?.os || 'Detecting system')}</div></header>
@@ -94,15 +82,15 @@ function render() {
 
   app.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => {
     state.activeView = button.dataset.view;
+    state.selectedGameId = null;
     render();
   }));
   app.querySelectorAll('[data-game-id]').forEach((button) => button.addEventListener('click', () => {
     state.selectedGameId = button.dataset.gameId;
-    render();
+    showGameDetails(button.dataset.gameId);
   }));
   app.querySelector('#add-game')?.addEventListener('click', showAddGame);
-  app.querySelector('#save-game')?.addEventListener('click', saveGame);
-  app.querySelector('#close-modal')?.addEventListener('click', closeModal);
+  app.querySelector('#empty-add')?.addEventListener('click', showAddGame);
 }
 
 function navButton(view, label, icon) {
@@ -112,51 +100,113 @@ function navButton(view, label, icon) {
 function renderView() {
   if (state.activeView === 'library') {
     if (!state.games.length) return `
-      <div class="empty-state"><div class="empty-icon">▧</div><h2>Your library is waiting</h2><p>Add a Windows game executable to create your first game entry. You can build and test the library on Windows; running Windows games requires the macOS runtime.</p><button class="secondary-button" id="empty-add" onclick="document.querySelector('#add-game')?.click()">＋ Add your first game</button></div>
+      <div class="empty-state"><div class="empty-icon">▧</div><h2>Your library is waiting</h2><p>Add a Windows game executable to create your first game entry. You can build and test the library on Windows; running Windows games requires the macOS runtime.</p><button class="secondary-button" id="empty-add">＋ Add your first game</button></div>
       <div class="library-footer"><span>0 GAMES</span><span>COMPATIBILITY ENGINE NOT CONNECTED</span></div>`;
     return `<div class="library-grid">${state.games.map(gameCard).join('')}</div><div class="library-footer"><span>${state.games.length} GAMES</span><span>RUNTIME: ${escapeHtml(state.runtime.version.toUpperCase())}</span></div>`;
   }
   if (state.activeView === 'runtimes') return `
     <div class="runtime-card"><div class="runtime-icon">W</div><div class="runtime-copy"><div class="eyebrow">WINDOWS COMPATIBILITY</div><h2>Wine</h2><p>Wine provides the Windows API compatibility layer used to run Windows applications without a Windows installation.</p><div class="runtime-meta"><span>OPEN SOURCE</span><span>LGPL</span><span>APPLE SILICON TARGET</span></div></div><div class="runtime-state"><span class="status-dot"></span> Not installed</div></div>
-    <div class="notice"><strong>Runtime installation is not implemented yet.</strong><p>This first milestone establishes the application shell and game catalogue. Runtime downloads and installation will be implemented on macOS, where they can be validated properly.</p></div>`;
+    <div class="notice"><strong>Runtime installation is not implemented yet.</strong><p>This milestone establishes the game catalogue and native executable import. Runtime downloads and installation will be implemented on macOS, where they can be validated properly.</p></div>`;
   if (state.activeView === 'compatibility') return `<div class="placeholder-panel"><div class="empty-icon">⌁</div><h2>Compatibility profiles</h2><p>Game-specific Wine versions, graphics backends, dependencies and known fixes will live here. Profiles are designed to be portable JSON data.</p><span class="tag">PROFILE ENGINE · PLANNED</span></div>`;
-  return `<div class="settings-grid"><div class="setting-card"><span class="eyebrow">ENVIRONMENT</span><h3>${escapeHtml(state.systemInfo?.os || 'Unknown')}</h3><p>Detected operating system</p></div><div class="setting-card"><span class="eyebrow">ARCHITECTURE</span><h3>${escapeHtml(state.systemInfo?.architecture || 'Unknown')}</h3><p>Detected host architecture</p></div><div class="setting-card"><span class="eyebrow">APPLICATION</span><h3>0.1.0</h3><p>Development preview</p></div></div><div class="notice"><strong>Development mode</strong><p>GameBridge is currently a development scaffold. Windows is used for application and data-layer development; native runtime integration and game testing happen on Apple Silicon.</p></div>`;
+  return `<div class="settings-grid"><div class="setting-card"><span class="eyebrow">ENVIRONMENT</span><h3>${escapeHtml(state.systemInfo?.os || 'Unknown')}</h3><p>Detected operating system</p></div><div class="setting-card"><span class="eyebrow">ARCHITECTURE</span><h3>${escapeHtml(state.systemInfo?.architecture || 'Unknown')}</h3><p>Detected host architecture</p></div><div class="setting-card"><span class="eyebrow">APPLICATION</span><h3>0.2.0</h3><p>Development preview</p></div></div><div class="notice"><strong>Development mode</strong><p>Windows is used for application and data-layer development; native runtime integration and game testing happen on Apple Silicon.</p></div>`;
 }
 
 function showAddGame() {
   document.querySelector('#modal-root').innerHTML = `
     <div class="modal-backdrop" id="modal-backdrop"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <div class="modal-header"><div><div class="eyebrow">LIBRARY MANAGEMENT</div><h2 id="modal-title">Add a game</h2></div><button class="icon-button" id="close-modal" aria-label="Close">×</button></div>
-      <label for="game-name">Game name</label><input id="game-name" placeholder="e.g. The Witcher 3" autocomplete="off" />
-      <label for="game-path">Windows executable path</label><input id="game-path" placeholder="C:\\Games\\Example\\game.exe" autocomplete="off" />
-      <p class="field-hint">On Windows, use this to test the library and metadata workflow. This does not run the Windows executable.</p>
-      <div class="modal-actions"><button class="secondary-button" id="close-modal">Cancel</button><button class="primary-button" id="save-game">Add to library</button></div>
+      <label for="game-name">Game name <span class="optional-label">OPTIONAL WHEN AN EXE IS SELECTED</span></label>
+      <input id="game-name" placeholder="e.g. The Witcher 3" autocomplete="off" />
+      <label for="game-path">Windows executable</label>
+      <div class="file-picker-row"><input id="game-path" placeholder="Select a .exe file" autocomplete="off" readonly /><button class="secondary-button" id="browse-exe" type="button">Browse…</button></div>
+      <p class="field-hint">GameBridge registers the selected executable in your library. It does not confirm compatibility or run the game at this stage.</p>
+      <div class="modal-error" id="modal-error" role="alert"></div>
+      <div class="modal-actions"><button class="secondary-button" id="cancel-game">Cancel</button><button class="primary-button" id="save-game">Add to library</button></div>
     </div></div>`;
+
+  document.querySelector('#browse-exe').addEventListener('click', selectExecutable);
   document.querySelector('#save-game').addEventListener('click', saveGame);
-  document.querySelectorAll('#close-modal').forEach((button) => button.addEventListener('click', closeModal));
+  document.querySelectorAll('#close-modal, #cancel-game').forEach((button) => button.addEventListener('click', closeModal));
+  document.querySelector('#game-path').addEventListener('change', suggestNameFromPath);
   document.querySelector('#game-name').focus();
 }
 
+async function selectExecutable() {
+  if (!isTauri()) {
+    setModalError('The native file picker is available in the desktop app. In browser preview, add a game by name.');
+    return;
+  }
+  try {
+    const selected = await open({
+      multiple: false,
+      directory: false,
+      fileAccessMode: 'scoped',
+      filters: [{ name: 'Windows executable', extensions: ['exe'] }],
+    });
+    if (selected === null) return;
+    document.querySelector('#game-path').value = selected;
+    suggestNameFromPath();
+    setModalError('');
+  } catch (error) {
+    setModalError(`Could not open file picker: ${error}`);
+  }
+}
+
+function suggestNameFromPath() {
+  const nameInput = document.querySelector('#game-name');
+  const path = document.querySelector('#game-path')?.value || '';
+  if (!nameInput || nameInput.value.trim() || !path) return;
+  const filename = path.split(/[\\/]/).pop() || '';
+  nameInput.value = filename.replace(/\.exe$/i, '').trim();
+}
+
 async function saveGame() {
-  const name = document.querySelector('#game-name')?.value.trim();
-  const executablePath = document.querySelector('#game-path')?.value.trim();
-  if (!name) return toast('Enter a game name.');
+  const name = document.querySelector('#game-name')?.value.trim() || '';
+  const executablePath = document.querySelector('#game-path')?.value.trim() || '';
+  if (!name && !executablePath) {
+    setModalError('Enter a game name or select a Windows .exe file.');
+    return;
+  }
   try {
     let game;
     if (isTauri()) {
-      game = await invoke('add_game', { name, executablePath: executablePath || null });
+      game = await invoke('add_game', { request: { name: name || null, executablePath: executablePath || null } });
+      state.games.unshift(game);
     } else {
-      game = { id: crypto.randomUUID(), name, executablePath: executablePath || null, artwork: null, addedAt: new Date().toISOString() };
-      state.games.push(game);
+      if (!name) {
+        setModalError('Enter a game name in browser preview. Native executable import requires the desktop app.');
+        return;
+      }
+      game = { id: crypto.randomUUID(), name, executablePath: null, artwork: null, addedAt: new Date().toISOString() };
+      state.games.unshift(game);
       localStorage.setItem('gamebridge.games', JSON.stringify(state.games));
     }
-    state.games.push(...(!isTauri() ? [] : [game]));
     closeModal();
     render();
-    toast(`${name} added to your library.`);
+    toast(`${game.name} added to your library.`);
   } catch (error) {
-    toast(`Could not add game: ${error}`);
+    setModalError(String(error));
   }
+}
+
+function showGameDetails(gameId) {
+  const game = state.games.find((entry) => entry.id === gameId);
+  if (!game) return;
+  document.querySelector('#modal-root').innerHTML = `
+    <div class="modal-backdrop" id="modal-backdrop"><section class="modal details-modal" role="dialog" aria-modal="true" aria-labelledby="details-title">
+      <div class="modal-header"><div><div class="eyebrow">GAME DETAILS</div><h2 id="details-title">${escapeHtml(game.name)}</h2></div><button class="icon-button" id="close-details" aria-label="Close">×</button></div>
+      <div class="detail-row"><span>LIBRARY STATUS</span><strong>Registered · Not assessed</strong></div>
+      <div class="detail-row"><span>EXECUTABLE</span><strong class="detail-path">${escapeHtml(game.executablePath || 'Not selected')}</strong></div>
+      <div class="detail-row"><span>ADDED</span><strong>${escapeHtml(new Date(game.addedAt).toLocaleString())}</strong></div>
+      <p class="field-hint">Registration only records the game and its executable location. Compatibility and launch support will be assessed separately.</p>
+      <div class="modal-actions"><button class="primary-button" id="close-details-action">Done</button></div>
+    </section></div>`;
+  document.querySelectorAll('#close-details, #close-details-action').forEach((button) => button.addEventListener('click', closeModal));
+}
+
+function setModalError(message) {
+  const element = document.querySelector('#modal-error');
+  if (element) element.textContent = message;
 }
 
 function closeModal() { document.querySelector('#modal-root').innerHTML = ''; }

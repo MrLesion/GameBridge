@@ -1,25 +1,25 @@
-# Proposal: Add Native Game Import
+# Proposal: Native Game Import and Persistent Library
 
 ## Why
 
-GameBridge currently accepts a game name and an optional executable path through a basic form. A useful game manager needs a reliable way to locate a Windows game's executable, validate the selected file, and create a library entry without requiring users to type paths manually.
+The current library only accepts manually typed paths and stores entries in JSON. GameBridge needs a dependable desktop import flow and durable structured storage before runtime integration begins.
 
 ## What Changes
 
-- Add a native file-selection workflow for choosing a Windows executable.
-- Validate the selected path and file type before saving the entry.
-- Suggest a display name from the selected executable when the user has not supplied one.
-- Preserve the existing ability to create a library entry without an executable path.
-- Clearly distinguish importing or registering a game from confirming that the game can run.
-- Keep the workflow usable on Windows as a development/test host while retaining the macOS target behavior.
+- Add a native file picker restricted to Windows `.exe` files.
+- Validate selected executable paths in the Rust backend before saving.
+- Suggest a display name from the executable filename when the user leaves the name blank.
+- Store game records in SQLite and migrate existing `games.json` entries once, retaining the JSON file as a backup.
+- Present library entries as registered but not yet compatibility-assessed, with a basic game details view.
+- Keep name-only entries available.
 
 ## Capabilities
 
 ### Modified Capabilities
-- `game-library`: extend game creation with executable selection and validation.
+- `game-library`: persistent structured storage, import flow, and details presentation.
 
 ### New Capabilities
-- `executable-discovery`: select and validate a Windows game executable for a library entry.
+- `executable-discovery`: native selection and backend validation of Windows executables.
 
 ## Non-Goals
 

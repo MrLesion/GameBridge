@@ -21,6 +21,6 @@ pub struct SystemInfo {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddGameRequest {
-    pub name: String,
+    pub name: Option<String>,
     pub executable_path: Option<String>,
 }
