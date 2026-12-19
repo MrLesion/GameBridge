@@ -1,0 +1,20 @@
+[package]
+name = "gamebridge"
+version = "0.1.0"
+description = "A free, open-source Windows game compatibility platform for Apple Silicon Macs"
+authors = ["GameBridge contributors"]
+edition = "2021"
+
+[lib]
+name = "gamebridge_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "serde"] }
