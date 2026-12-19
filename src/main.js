@@ -8,7 +8,8 @@ const state = {
   activeView: 'library',
   selectedGameId: null,
   systemInfo: null,
-  runtime: { status: 'not-installed', name: 'Wine', version: 'Not installed' },
+  runtimes: [],
+  runtimeSelections: {},
 };
 
 const icons = {
@@ -26,12 +27,27 @@ async function refresh() {
   if (!isTauri()) {
     state.games = JSON.parse(localStorage.getItem('gamebridge.games') || '[]');
     state.systemInfo = { os: 'Browser preview', architecture: navigator.platform || 'Unknown', appVersion: '0.2.0' };
+    state.runtimes = [];
     return;
   }
   try {
-    const [games, systemInfo] = await Promise.all([invoke('list_games'), invoke('get_system_info')]);
+    const [games, systemInfo, runtimes] = await Promise.all([
+      invoke('list_games'),
+      invoke('get_system_info'),
+      invoke('list_runtimes'),
+    ]);
     state.games = games;
     state.systemInfo = systemInfo;
+    state.runtimes = runtimes;
+    // Load runtime selections for all games.
+    const selections = {};
+    for (const game of games) {
+      try {
+        const selection = await invoke('get_game_runtime_selection', { gameId: game.id });
+        if (selection) selections[game.id] = selection.runtimeId;
+      } catch { /* no selection */ }
+    }
+    state.runtimeSelections = selections;
   } catch (error) {
     console.error('Unable to load GameBridge state:', error);
     toast(String(error));
@@ -91,6 +107,12 @@ function render() {
   }));
   app.querySelector('#add-game')?.addEventListener('click', showAddGame);
   app.querySelector('#empty-add')?.addEventListener('click', showAddGame);
+  app.querySelectorAll('[data-install-runtime]').forEach((button) => button.addEventListener('click', () => {
+    installRuntime(button.dataset.installRuntime, button.dataset.version);
+  }));
+  app.querySelectorAll('[data-remove-runtime]').forEach((button) => button.addEventListener('click', () => {
+    removeRuntime(button.dataset.removeRuntime);
+  }));
 }
 
 function navButton(view, label, icon) {
@@ -102,13 +124,83 @@ function renderView() {
     if (!state.games.length) return `
       <div class="empty-state"><div class="empty-icon">▧</div><h2>Your library is waiting</h2><p>Add a Windows game executable to create your first game entry. You can build and test the library on Windows; running Windows games requires the macOS runtime.</p><button class="secondary-button" id="empty-add">＋ Add your first game</button></div>
       <div class="library-footer"><span>0 GAMES</span><span>COMPATIBILITY ENGINE NOT CONNECTED</span></div>`;
-    return `<div class="library-grid">${state.games.map(gameCard).join('')}</div><div class="library-footer"><span>${state.games.length} GAMES</span><span>RUNTIME: ${escapeHtml(state.runtime.version.toUpperCase())}</span></div>`;
+    return `<div class="library-grid">${state.games.map(gameCard).join('')}</div><div class="library-footer"><span>${state.games.length} GAMES</span><span>${state.runtimes.filter((r) => r.isInstalled).length} RUNTIME(S) INSTALLED</span></div>`;
   }
-  if (state.activeView === 'runtimes') return `
-    <div class="runtime-card"><div class="runtime-icon">W</div><div class="runtime-copy"><div class="eyebrow">WINDOWS COMPATIBILITY</div><h2>Wine</h2><p>Wine provides the Windows API compatibility layer used to run Windows applications without a Windows installation.</p><div class="runtime-meta"><span>OPEN SOURCE</span><span>LGPL</span><span>APPLE SILICON TARGET</span></div></div><div class="runtime-state"><span class="status-dot"></span> Not installed</div></div>
-    <div class="notice"><strong>Runtime installation is not implemented yet.</strong><p>This milestone establishes the game catalogue and native executable import. Runtime downloads and installation will be implemented on macOS, where they can be validated properly.</p></div>`;
+  if (state.activeView === 'runtimes') {
+    if (!isTauri()) {
+      return `<div class="empty-state"><div class="empty-icon">⚙</div><h2>Runtime manager</h2><p>Runtime management is available in the desktop app. Open GameBridge on your Mac to manage Wine runtimes.</p></div>`;
+    }
+    if (!state.runtimes.length) {
+      return `<div class="empty-state"><div class="empty-icon">⚙</div><h2>No runtimes available</h2><p>No runtime catalog entries found. Runtime packages will be available on Apple Silicon macOS.</p></div>`;
+    }
+    const runtimeCards = state.runtimes.map((rt) => {
+      const statusClass = rt.isInstalled ? 'installed' : (rt.isMock ? 'mock' : 'available');
+      const statusLabel = rt.isInstalled ? rt.state : (rt.isMock ? 'SIMULATED' : 'Available');
+      const actions = rt.isInstalled
+        ? `<button class="secondary-button" data-remove-runtime="${escapeHtml(rt.runtimeId)}">Remove</button>`
+        : `<button class="primary-button" data-install-runtime="${escapeHtml(rt.runtimeId)}" data-version="${escapeHtml(rt.version)}">Install</button>`;
+      const mockBadge = rt.isMock ? '<span class="tag tag-mock">SIMULATED · NOT REAL WINE</span>' : '';
+      return `
+        <div class="runtime-card">
+          <div class="runtime-icon">${rt.isMock ? 'M' : 'W'}</div>
+          <div class="runtime-copy">
+            <div class="eyebrow">${escapeHtml(rt.providerId.toUpperCase())} RUNTIME</div>
+            <h2>${escapeHtml(rt.displayName)}</h2>
+            <p>Version ${escapeHtml(rt.version)} · ${rt.isMock ? 'Simulated provider for development' : 'Compatibility runtime'}</p>
+            <div class="runtime-meta">${mockBadge}<span>${rt.isInstalled ? 'INSTALLED' : 'AVAILABLE'}</span>${rt.supportedOnHost ? '<span>HOST COMPATIBLE</span>' : '<span>UNSUPPORTED HOST</span>'}</div>
+          </div>
+          <div class="runtime-state">
+            <span class="status-dot ${statusClass}"></span> ${escapeHtml(statusLabel)}
+            <div class="runtime-actions">${actions}</div>
+          </div>
+        </div>`;
+    }).join('');
+    const mockNotice = state.runtimes.some((rt) => rt.isMock)
+      ? `<div class="notice notice-warning"><strong>Simulated runtime provider active.</strong><p>You are running on Windows with a mock runtime provider. Install and remove operations are simulated and do not download or execute real Wine binaries. Real runtime management requires Apple Silicon macOS.</p></div>`
+      : '';
+    return `${runtimeCards}${mockNotice}`;
+  }
   if (state.activeView === 'compatibility') return `<div class="placeholder-panel"><div class="empty-icon">⌁</div><h2>Compatibility profiles</h2><p>Game-specific Wine versions, graphics backends, dependencies and known fixes will live here. Profiles are designed to be portable JSON data.</p><span class="tag">PROFILE ENGINE · PLANNED</span></div>`;
   return `<div class="settings-grid"><div class="setting-card"><span class="eyebrow">ENVIRONMENT</span><h3>${escapeHtml(state.systemInfo?.os || 'Unknown')}</h3><p>Detected operating system</p></div><div class="setting-card"><span class="eyebrow">ARCHITECTURE</span><h3>${escapeHtml(state.systemInfo?.architecture || 'Unknown')}</h3><p>Detected host architecture</p></div><div class="setting-card"><span class="eyebrow">APPLICATION</span><h3>0.2.0</h3><p>Development preview</p></div></div><div class="notice"><strong>Development mode</strong><p>Windows is used for application and data-layer development; native runtime integration and game testing happen on Apple Silicon.</p></div>`;
+}
+
+async function installRuntime(runtimeId, version) {
+  if (!isTauri()) return;
+  try {
+    toast(`Installing ${runtimeId}...`);
+    await invoke('install_runtime', {
+      request: { runtimeId, version, simulateFailure: false },
+    });
+    await refresh();
+    render();
+    toast(`${runtimeId} installed (simulated).`);
+  } catch (error) {
+    toast(`Install failed: ${error}`);
+  }
+}
+
+async function removeRuntime(runtimeId) {
+  if (!isTauri()) return;
+  try {
+    // Check if games are using this runtime first.
+    const gamesUsing = await invoke('get_games_using_runtime', { runtimeId });
+    if (gamesUsing.length > 0) {
+      const confirmed = confirm(
+        `This runtime is selected by ${gamesUsing.length} game(s). Removing it will leave those games unconfigured. Continue?`
+      );
+      if (!confirmed) return;
+      // Clear selections first.
+      for (const gameId of gamesUsing) {
+        await invoke('clear_game_runtime_selection', { gameId });
+      }
+    }
+    await invoke('remove_runtime', { runtimeId });
+    await refresh();
+    render();
+    toast(`${runtimeId} removed.`);
+  } catch (error) {
+    toast(`Remove failed: ${error}`);
+  }
 }
 
 function showAddGame() {
@@ -189,19 +281,69 @@ async function saveGame() {
   }
 }
 
-function showGameDetails(gameId) {
+async function showGameDetails(gameId) {
   const game = state.games.find((entry) => entry.id === gameId);
   if (!game) return;
+
+  // Load available installed runtimes for selection.
+  let installedRuntimes = [];
+  let currentSelection = null;
+  if (isTauri()) {
+    try {
+      installedRuntimes = state.runtimes.filter((r) => r.isInstalled && r.state === 'Installed');
+      const selection = await invoke('get_game_runtime_selection', { gameId });
+      currentSelection = selection?.runtimeId || null;
+    } catch { /* ignore */ }
+  }
+
+  const runtimeOptions = installedRuntimes.length > 0
+    ? `<div class="detail-row"><span>RUNTIME</span><strong>
+        <select id="game-runtime-select" class="runtime-select">
+          <option value="">-- No runtime selected --</option>
+          ${installedRuntimes.map((rt) => `<option value="${escapeHtml(rt.runtimeId)}" ${currentSelection === rt.runtimeId ? 'selected' : ''}>${escapeHtml(rt.displayName)} (${escapeHtml(rt.version)})${rt.isMock ? ' [SIMULATED]' : ''}</option>`).join('')}
+        </select>
+      </strong></div>`
+    : `<div class="detail-row"><span>RUNTIME</span><strong class="detail-path">No installed runtimes available</strong></div>`;
+
+  const mockNotice = installedRuntimes.some((r) => r.isMock)
+    ? `<p class="field-hint field-hint-warning">Simulated runtimes are for development only. They do not execute real Windows applications.</p>`
+    : '';
+
   document.querySelector('#modal-root').innerHTML = `
     <div class="modal-backdrop" id="modal-backdrop"><section class="modal details-modal" role="dialog" aria-modal="true" aria-labelledby="details-title">
       <div class="modal-header"><div><div class="eyebrow">GAME DETAILS</div><h2 id="details-title">${escapeHtml(game.name)}</h2></div><button class="icon-button" id="close-details" aria-label="Close">×</button></div>
       <div class="detail-row"><span>LIBRARY STATUS</span><strong>Registered · Not assessed</strong></div>
       <div class="detail-row"><span>EXECUTABLE</span><strong class="detail-path">${escapeHtml(game.executablePath || 'Not selected')}</strong></div>
+      ${runtimeOptions}
       <div class="detail-row"><span>ADDED</span><strong>${escapeHtml(new Date(game.addedAt).toLocaleString())}</strong></div>
-      <p class="field-hint">Registration only records the game and its executable location. Compatibility and launch support will be assessed separately.</p>
+      ${mockNotice}
+      <p class="field-hint">Registration only records the game and its executable location. Runtime selection persists your choice but does not launch the game.</p>
       <div class="modal-actions"><button class="primary-button" id="close-details-action">Done</button></div>
     </section></div>`;
+
   document.querySelectorAll('#close-details, #close-details-action').forEach((button) => button.addEventListener('click', closeModal));
+
+  const select = document.querySelector('#game-runtime-select');
+  if (select) {
+    select.addEventListener('change', async () => {
+      if (!isTauri()) return;
+      try {
+        if (select.value) {
+          await invoke('set_game_runtime_selection', {
+            request: { gameId, runtimeId: select.value },
+          });
+          state.runtimeSelections[gameId] = select.value;
+          toast('Runtime selection saved.');
+        } else {
+          await invoke('clear_game_runtime_selection', { gameId });
+          delete state.runtimeSelections[gameId];
+          toast('Runtime selection cleared.');
+        }
+      } catch (error) {
+        toast(`Could not save selection: ${error}`);
+      }
+    });
+  }
 }
 
 function setModalError(message) {

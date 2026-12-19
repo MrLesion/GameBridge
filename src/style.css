@@ -3,3 +3,12 @@
 
 /* Native game import and details */
 .file-picker-row{display:flex;gap:8px;align-items:center}.file-picker-row input{min-width:0;flex:1}.file-picker-row button{white-space:nowrap}.optional-label{float:right;color:#7f8792;font-size:8px;letter-spacing:.5px}.modal-error{min-height:0;margin-top:10px;color:#ff9b8f;font-size:10px;line-height:1.5}.modal-error:empty{display:none}.details-modal{width:min(540px,100%)}.detail-row{display:grid;grid-template-columns:125px minmax(0,1fr);gap:14px;padding:13px 0;border-bottom:1px solid var(--line)}.detail-row span{color:#858d99;font-size:8px;font-weight:800;letter-spacing:1px}.detail-row strong{font-size:10px;font-weight:600;overflow-wrap:anywhere}.detail-path{font-family:Consolas,monospace;font-size:9px!important;line-height:1.5}
+
+/* Runtime management */
+.runtime-actions{display:flex;gap:6px;margin-top:8px}.runtime-actions button{padding:6px 10px;font-size:9px}
+.status-dot.installed{background:var(--accent)}.status-dot.mock{background:#e2b65d}.status-dot.available{background:#6d9eeb}
+.tag-mock{background:#3d2f1a!important;color:#e2b65d!important}
+.runtime-select{width:100%;padding:8px 10px;border:1px solid #383e48;border-radius:6px;background:#111317;color:#f4f5f6;font-size:10px;outline:none}
+.runtime-select:focus{border-color:#8ba95c}
+.notice-warning{background:#1a1610;border-color:#3d2f1a}.notice-warning strong{color:#e2b65d}
+.field-hint-warning{color:#e2b65d}

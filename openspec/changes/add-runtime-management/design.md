@@ -66,6 +66,111 @@ Runtime management is a portable orchestration layer with platform-specific runt
 - Apple Silicon macOS: actual Wine release download, checksum, extraction, provider health check, update side-by-side behavior, removal, filesystem permissions, and recovery after interrupted operations.
 
 
+## Licensing and redistribution review (Wine)
+
+Before any Wine release is enabled in the production manifest, the following
+requirements must be documented and reviewed:
+
+- **License identification**: Record the exact SPDX identifier of the selected
+  Wine distribution and all bundled components (for example `LGPL-2.1-or-later`).
+- **Attribution**: Document required attribution notices and where they appear
+  in the application (about page, third-party notices file, or runtime metadata).
+- **Source offer**: If the license requires a written offer to provide source
+  code, document how GameBridge fulfills that obligation (for example, a source
+  URL in the runtime manifest or a written offer in the application).
+- **Redistribution review**: Confirm that downloading and installing the runtime
+  from the upstream release source does not constitute redistribution by
+  GameBridge, or document the terms under which redistribution is permitted.
+- **Trademark**: Review trademark usage guidelines for the Wine project name
+  and logo in GameBridge branding and documentation.
+- **Bundled components**: If the Wine distribution bundles additional libraries
+  (for example, Mono, Gecko, or graphics libraries), review each component's
+  license and attribution requirements separately.
+
+No production Wine release metadata is added to the manifest until all of the
+above reviews are complete and recorded.
+
+## Runtime storage and manifest maintenance
+
+### Storage paths
+
+- **Runtime binaries**: Stored under the application data directory in
+  provider/version-specific folders, for example
+  `<app_data>/runtimes/<provider_id>/<release_id>/<version>/`.
+- **Temporary downloads**: Stored in a dedicated staging directory
+  `<app_data>/staging/` and cleaned up after successful installation or
+  safely removed on failure.
+- **Database**: Installed-runtime records and per-game runtime selections
+  are stored in `<app_data>/games.sqlite3`.
+
+### Manifest maintenance
+
+The runtime manifest is a version-controlled JSON file stored alongside the
+application source. It contains:
+
+- Stable provider/release IDs (`providerId:releaseId`)
+- Human-readable version strings
+- Supported host OS/architecture pairs
+- HTTPS download URLs with archive format and SHA-256 checksum
+- Expected package layout entries
+- SPDX license identifier, license URL, and attribution text
+
+### Adding a new approved release
+
+To add a new runtime release to the manifest:
+
+1. Verify the distribution's Apple Silicon support and package layout.
+2. Complete the licensing and redistribution review (see the licensing
+   section above).
+3. Download the release archive and compute its SHA-256 checksum.
+4. Inspect the archive layout and record expected entries.
+5. Add the release entry to the manifest JSON with all required fields.
+6. Run manifest validation tests to ensure the entry is well-formed.
+
+### Runtime binaries vs. per-game prefixes
+
+Runtime binaries are **shared** across games: multiple games can select the
+same installed runtime, and they will use the same runtime installation on
+disk. However, per-game mutable environments (Wine prefixes) remain
+**isolated** by default — each game gets its own prefix directory. Runtime
+binaries must never contain or own prefix data.
+
+## Testing status
+
+### Completed on Windows (development host)
+
+- Manifest schema validation and parsing (including malformed/unknown fields)
+- Host compatibility evaluation (OS and architecture matching)
+- Runtime lifecycle state machine and error types
+- SHA-256 checksum verification (valid, invalid, truncated payloads)
+- Safe archive extraction with path traversal and layout mismatch defenses
+- SQLite persistence for installed runtimes and per-game selections
+- Runtime selection persistence without modifying unrelated game data
+- Failed install/update safety (no partial registrations)
+- Mock provider lifecycle (success and failure paths)
+- Runtime management UI (inventory, install/remove actions, per-game selection)
+- Simulated provider labeling in the UI
+
+### Outstanding — requires Apple Silicon macOS
+
+The following tasks (section 4) cannot be completed on a Windows development
+host and must be tested on Apple Silicon macOS hardware:
+
+- **4.1**: Verify the selected Wine distribution's Apple Silicon support and
+  package layout.
+- **4.2**: Complete license and redistribution review for the exact release.
+- **4.3**: Add approved Wine release metadata and checksum to the production
+  manifest.
+- **4.4**: Implement actual download, checksum verification, safe extraction,
+  and atomic registration.
+- **4.5**: Implement Wine provider health checks and version detection.
+- **4.6**: Test update side-by-side and rollback behavior on Apple Silicon.
+- **4.7**: Test removal, in-use protection, stale registration recovery, and
+  filesystem permissions.
+
+These tasks remain pending and must be completed before the change can be
+marked fully complete.
+
 ## Implemented portable contracts (foundation)
 
 The Rust runtime module now defines the version-1 manifest contract and rejects unknown fields. A stable runtime identity is the pair `providerId:releaseId`; `version` is the human/upstream version and is not used as a unique key. Provider IDs identify an implementation family (for example `wine` or `mock`), while release IDs identify an immutable catalog entry.

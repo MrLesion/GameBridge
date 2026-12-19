@@ -22,7 +22,14 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_system_info,
             commands::list_games,
-            commands::add_game
+            commands::add_game,
+            commands::list_runtimes,
+            commands::install_runtime,
+            commands::remove_runtime,
+            commands::get_game_runtime_selection,
+            commands::set_game_runtime_selection,
+            commands::clear_game_runtime_selection,
+            commands::get_games_using_runtime
         ])
         .run(tauri::generate_context!())
         .expect("error while running GameBridge");

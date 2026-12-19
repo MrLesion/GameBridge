@@ -4,7 +4,7 @@
 
 Define how users discover, install, inspect, select, update, and remove compatibility runtimes without conflating runtime binaries with per-game environments.
 
-## Requirements
+## ADDED Requirements
 
 ### Requirement: Show available runtime releases
 

@@ -1,10 +1,12 @@
 //! Portable runtime contracts and lifecycle logic. No platform-specific runtime
 //! binaries are downloaded, extracted, or executed by this module yet.
 
+pub mod extract;
 pub mod manager;
 pub mod manifest;
 pub mod models;
 pub mod providers;
+pub mod verify;
 
 use models::HostPlatform;
 
