@@ -1,34 +1,85 @@
 schema: spec-driven
-githubCopilot:
-  cloudAgent: true
 
-# Project context (optional)
-# Add only constraints that should guide OpenSpec artifacts and workflows.
-# Include constraints an agent cannot infer by reading the code.
-# Keep general project documentation and discoverable codebase facts out.
-# Example:
-#   context: |
-#     Designs and tasks must cover Windows, macOS, and Linux
-#     Write all artifacts in Spanish
+context: |
+  # GameBridge
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always state what is out of scope
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
+  Product goal:
+  GameBridge is a free-first, open-source macOS application that helps users
+  install, configure, manage, and run Windows PC games locally on Apple Silicon
+  Macs. Its goal is broad practical compatibility, not a promise that every
+  Windows game will run. Anti-cheat, DRM, unsupported APIs, drivers, and other
+  platform limitations may prevent individual games from working.
 
-# Per-operation guidance (optional)
-# Add advisory guidance for how apply and archive work should be conducted.
-# This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
+  Target platform:
+  - Apple Silicon Macs (arm64) running macOS. Intel Macs are out of scope.
+  - Windows is the primary development host and a test host for portable logic,
+    UI workflows, data models, and mocked platform services. Windows is not a
+    supported game-execution target.
+  - Game execution is local. Cloud streaming, remote Windows PCs, and virtualized
+    Windows installations are not product goals.
+
+  Product principles:
+  - Free to use; no subscription, paid compatibility tier, or mandatory account.
+  - Prefer free and open-source runtime components. Do not depend on CrossOver,
+    paid Wine distributions, or other commercial compatibility products.
+  - Third-party components retain their own licenses. Review redistribution,
+    attribution, source-offer, and trademark obligations before bundling them.
+  - Do not assume that a component being free to use means it is open source or
+    may be redistributed. Apple-provided proprietary components must be treated
+    as optional, separately licensed integrations, never assumed redistributable.
+  - Be honest about compatibility. Never report a game as supported merely
+    because its executable was detected or its profile was selected.
+  - Isolate each game's Windows environment by default. Share runtime binaries
+    where practical, but do not share mutable prefixes between games by default.
+  - Keep runtime providers and graphics backends replaceable behind stable
+    internal interfaces. Do not couple compatibility policy to the UI.
+  - Make platform-specific behavior explicit. Windows implementations may mock
+    macOS-only services but must never pretend to execute Windows games through
+    GameBridge.
+
+  Current technology baseline:
+  - Desktop shell: Tauri 2.
+  - Frontend: vanilla JavaScript, HTML, and CSS. Do not introduce TypeScript.
+  - Backend: Rust, stable toolchain, edition 2021 unless deliberately changed.
+  - Frontend build tooling: Vite and npm.
+  - Current game-library persistence: JSON in the application data directory.
+    Do not introduce SQLite until a concrete requirement justifies migration.
+  - Native macOS integration and game execution are implemented and tested on
+    Apple Silicon macOS. Native macOS builds must be produced on macOS.
+
+  Runtime direction (not a guarantee that every combination is supported):
+  - Wine is the primary Windows API compatibility foundation.
+  - Evaluate Wine Staging and other free Wine builds as optional providers.
+  - Evaluate DXMT, DXVK, VKD3D-Proton, and MoltenVK as graphics components where
+    their platform support, compatibility, and licenses permit.
+  - These components are not interchangeable. Maintain a tested compatibility
+    matrix for runtime and graphics-backend combinations.
+  - Rosetta 2 is an Apple-provided system component, not a GameBridge-bundled
+    open-source runtime.
+  - Do not make Apple's Game Porting Toolkit or D3DMetal a mandatory dependency.
+
+  Development and quality:
+  - Design portable core logic so it can be developed and unit-tested on Windows.
+  - Use platform abstractions and test doubles for macOS-only functionality.
+  - Keep actual Wine execution, Metal graphics, Apple Silicon behavior, and real
+    game compatibility tests for Apple Silicon macOS hardware.
+  - Prefer small, reviewable changes with automated tests for behavior and error
+    cases. Document any behavior that cannot be tested on Windows.
+  - Preserve existing user library data when changing storage formats.
+
+rules:
+  proposal:
+    - State user-visible outcomes and explicit non-goals.
+    - Identify licensing or redistribution implications when adding dependencies.
+    - Do not promise universal compatibility or imply Windows is a supported runtime target.
+  specs:
+    - Specify observable behavior, constraints, and testable scenarios; avoid class names and implementation details.
+    - Include failure and unsupported-platform scenarios where relevant.
+    - Distinguish game discovery/import from the ability to execute a game.
+  design:
+    - Describe platform boundaries and how Windows development/testing differs from macOS execution.
+    - Explain runtime-provider and graphics-backend compatibility assumptions.
+    - Prefer free/open-source dependencies and document their licenses before bundling.
+  tasks:
+    - Include Windows-testable work separately from tasks requiring Apple Silicon macOS.
+    - Include tests for failure paths and preservation of existing game-library data.

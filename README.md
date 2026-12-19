@@ -72,3 +72,14 @@ Native macOS builds must be compiled on macOS. This is where Wine, graphics tran
 ## Licensing
 
 The project scaffold is intended to be MIT-licensed. Third-party runtimes retain their own licenses and must be reviewed independently before distribution. No commercial compatibility runtime is included.
+
+## OpenSpec
+
+Project context, current capability specifications, and proposed changes live in
+[`openspec/`](openspec/). OpenSpec is the source of truth for product behavior
+and change planning. See `openspec/config.yaml` for project-wide constraints and
+`openspec/AGENTS.md` for contribution rules.
+
+The first active OpenSpec change is `add-native-game-import`, which specifies
+the next game-library milestone. It is a proposal only; its tasks have not yet
+been implemented.
