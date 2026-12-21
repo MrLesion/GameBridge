@@ -58,9 +58,9 @@ fn resolve_entry_path(dest: &Path, entry_path: &Path) -> Result<PathBuf, Extract
     Ok(dest.join(entry_path))
 }
 
-/// Extract a tar archive (optionally gzip-compressed) safely into `dest`.
+/// Extract a tar archive (optionally gzip- or xz-compressed) safely into `dest`.
 ///
-/// `archive_format` should be one of: "tar", "tar.gz", "tgz".
+/// `archive_format` should be one of: "tar", "tar.gz", "tgz", "tar.xz", "txz".
 /// `expected_layout` optionally lists required relative paths that must exist
 /// after extraction.
 pub fn extract_tar_safe(
@@ -82,8 +82,12 @@ pub fn extract_tar_safe(
             let decoder = flate2::read::GzDecoder::new(file);
             extract_tar_reader(decoder, dest, expected_layout)
         }
+        "tar.xz" | "txz" | "tar.lzma" => {
+            let decoder = xz2::read::XzDecoder::new(file);
+            extract_tar_reader(decoder, dest, expected_layout)
+        }
         other => Err(ExtractError::UnsupportedFormat(format!(
-            "Format '{other}' is not supported. Supported: tar, tar.gz, tgz"
+            "Format '{other}' is not supported. Supported: tar, tar.gz, tgz, tar.xz, txz"
         ))),
     }
 }
@@ -272,5 +276,48 @@ mod tests {
     #[test]
     fn is_safe_relative_path_rejects_absolute() {
         assert!(is_safe_relative_path(Path::new("/etc/passwd")).is_err());
+    }
+
+    #[test]
+    fn extracts_tar_xz() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("extracted");
+        let tar_path = dir.path().join("test.tar");
+        let xz_path = dir.path().join("test.tar.xz");
+
+        // Create a plain tar archive first.
+        let tar_data = create_raw_tar(&[("bin/wine", b"fake wine binary")]);
+        std::fs::write(&tar_path, &tar_data).unwrap();
+
+        // Compress it with xz.
+        let tar_file = std::fs::File::open(&tar_path).unwrap();
+        let xz_file = std::fs::File::create(&xz_path).unwrap();
+        let mut encoder = xz2::write::XzEncoder::new(xz_file, 6);
+        std::io::copy(&mut { tar_file }, &mut encoder).unwrap();
+        encoder.finish().unwrap();
+
+        let result = extract_tar_safe(&xz_path, &dest, "tar.xz", &["bin/wine".to_string()]);
+        assert!(result.is_ok(), "Extraction failed: {:?}", result);
+        assert!(dest.join("bin/wine").exists());
+    }
+
+    #[test]
+    fn extracts_txz_alias() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("extracted");
+        let tar_path = dir.path().join("test.tar");
+        let xz_path = dir.path().join("test.txz");
+
+        let tar_data = create_raw_tar(&[("bin/wine", b"fake")]);
+        std::fs::write(&tar_path, &tar_data).unwrap();
+
+        let tar_file = std::fs::File::open(&tar_path).unwrap();
+        let xz_file = std::fs::File::create(&xz_path).unwrap();
+        let mut encoder = xz2::write::XzEncoder::new(xz_file, 6);
+        std::io::copy(&mut { tar_file }, &mut encoder).unwrap();
+        encoder.finish().unwrap();
+
+        let result = extract_tar_safe(&xz_path, &dest, "txz", &["bin/wine".to_string()]);
+        assert!(result.is_ok(), "Extraction failed: {:?}", result);
     }
 }

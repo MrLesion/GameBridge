@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "runtimes": [
+    {
+      "providerId": "wine",
+      "releaseId": "wine-macos-arm64-12.0-rc3",
+      "version": "12.0-rc3",
+      "displayName": "Wine 12.0-rc3 (macOS ARM64)",
+      "supportedHosts": [
+        { "os": "macos", "architecture": "aarch64" }
+      ],
+      "download": {
+        "url": "https://github.com/iagodpassos/wine-macos-arm64/releases/download/v12.0-rc3/wine-devel-12.0-rc3-macos-arm64.tar.xz",
+        "archiveFormat": "tar.xz",
+        "sha256": "621c1dae0f67083f571506dffc5287a8cbed734f88f6b1199b0d7c2c3414cb0c"
+      },
+      "expectedLayout": [
+        "wine-devel-12.0-rc3-macos-arm64/bin/wine",
+        "wine-devel-12.0-rc3-macos-arm64/bin/wineserver"
+      ],
+      "license": {
+        "spdxId": "LGPL-2.1-or-later",
+        "url": "https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html",
+        "attribution": "Wine contributors (https://www.winehq.org), FEX-Emu contributors, Mach9 (Alexander Theißen), libinotify-kqueue, and bundled library authors. Full license texts are bundled in share/licenses/ within the package. Source offer: https://github.com/iagodpassos/wine-macos-arm64/releases/download/v12.0-rc3/wine-devel-12.0-rc3-sources.tar"
+      }
+    }
+  ]
+}

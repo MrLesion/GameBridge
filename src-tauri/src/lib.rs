@@ -4,9 +4,16 @@ mod platform;
 mod runtime;
 mod storage;
 
+use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::Manager;
 use storage::GameStore;
+
+/// Application-wide state shared across Tauri commands.
+pub struct AppState {
+    pub store: Mutex<GameStore>,
+    pub app_data_dir: PathBuf,
+}
 
 pub fn run() {
     tauri::Builder::default()
@@ -16,7 +23,10 @@ pub fn run() {
             std::fs::create_dir_all(&app_data)?;
             let store = GameStore::open(&app_data.join("games.sqlite3"), &app_data.join("games.json"))
                 .map_err(std::io::Error::other)?;
-            app.manage(Mutex::new(store));
+            app.manage(AppState {
+                store: Mutex::new(store),
+                app_data_dir: app_data,
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

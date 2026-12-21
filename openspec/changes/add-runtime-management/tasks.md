@@ -30,13 +30,20 @@
 
 ## 4. macOS Wine provider (Apple Silicon required)
 
-- [ ] 4.1 Verify the selected Wine distribution's current Apple Silicon support and package layout.
-- [ ] 4.2 Complete license and redistribution review for the exact release and its bundled components.
-- [ ] 4.3 Add approved Wine release metadata and cryptographic checksum to the production manifest.
-- [ ] 4.4 Implement actual download, checksum verification, safe extraction, and atomic registration.
-- [ ] 4.5 Implement Wine provider health checks and version detection.
+- [x] 4.1 Verify the selected Wine distribution's current Apple Silicon support and package layout.
+  (iagodpassos/wine-macos-arm64 v12.0-rc3 — native arm64, tar.xz, layout verified by download and inspection on Windows.)
+- [x] 4.2 Complete license and redistribution review for the exact release and its bundled components.
+  (Documented in wine-license-review.md — LGPL-2.1-or-later, all bundled component licenses reviewed.)
+- [x] 4.3 Add approved Wine release metadata and cryptographic checksum to the production manifest.
+  (runtime-manifest.json updated with real URL, SHA-256, and expected layout.)
+- [x] 4.4 Implement actual download, checksum verification, safe extraction, and atomic registration.
+  (WineProvider implemented in providers/wine.rs with ureq download, SHA-256 verify, tar.xz extraction, atomic rename. Unit-tested on Windows.)
+- [x] 4.5 Implement Wine provider health checks and version detection.
+  (Health check — expected file existence — implemented and tested. Version detection via `wine --version` implemented in `detect_version()`; execution testing requires Apple Silicon macOS.)
 - [ ] 4.6 Test update side-by-side and rollback behavior on Apple Silicon macOS.
+  (Side-by-side, checksum-failure, and extraction-failure tests implemented with local fixtures and passing on Windows. Hardware testing on Apple Silicon still required.)
 - [ ] 4.7 Test removal, in-use protection, stale registration recovery, and filesystem permissions.
+  (In-use detection and stale registration detection implemented and tested. macOS filesystem permission and quarantine testing requires Apple Silicon.)
 
 ## 5. Documentation and validation
 
@@ -45,3 +52,4 @@
 - [x] 5.3 Run OpenSpec validation for `add-runtime-management`.
 - [x] 5.4 Run Rust tests and frontend checks on Windows.
 - [x] 5.5 Record Apple Silicon macOS tests that remain outstanding before marking the change complete.
+  (Outstanding: 4.5 version detection execution, 4.6 hardware update/rollback testing, 4.7 macOS filesystem permission/quarantine testing. All supporting code and Windows-testable unit tests are complete.)

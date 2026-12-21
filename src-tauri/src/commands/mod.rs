@@ -3,14 +3,24 @@ use crate::{
     platform,
     runtime::{
         manager::RuntimeError,
-        manifest::RuntimeManifest,
-        models::{HostPlatform, RuntimeInstallation, RuntimeInstallState, RuntimeSelection},
+        manifest::{RuntimeManifest, RuntimeRelease},
+        models::{HostOs, HostPlatform, RuntimeInstallation, RuntimeInstallState, RuntimeSelection},
         providers::mock::MockRuntimeProvider,
+        providers::wine::WineProvider,
     },
     storage::GameStore,
+    AppState,
 };
 use std::{fs::File, path::Path, sync::Mutex};
 use tauri::State;
+
+/// Embed the runtime manifest at compile time. In a production build this
+/// would be loaded from an external, version-controlled JSON file.
+const MANIFEST_JSON: &str = include_str!("../../runtime-manifest.json");
+
+fn load_manifest() -> Result<RuntimeManifest, String> {
+    RuntimeManifest::from_json(MANIFEST_JSON)
+}
 
 #[tauri::command]
 pub fn get_system_info() -> SystemInfo {
@@ -22,13 +32,13 @@ pub fn get_system_info() -> SystemInfo {
 }
 
 #[tauri::command]
-pub fn list_games(store: State<'_, Mutex<GameStore>>) -> Result<Vec<Game>, String> {
-    let store = store.lock().map_err(|_| "Game store lock poisoned".to_string())?;
+pub fn list_games(state: State<'_, AppState>) -> Result<Vec<Game>, String> {
+    let store = state.store.lock().map_err(|_| "Game store lock poisoned".to_string())?;
     store.list()
 }
 
 #[tauri::command]
-pub fn add_game(request: AddGameRequest, store: State<'_, Mutex<GameStore>>) -> Result<Game, String> {
+pub fn add_game(request: AddGameRequest, state: State<'_, AppState>) -> Result<Game, String> {
     let executable_path = request.executable_path
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty());
@@ -55,7 +65,7 @@ pub fn add_game(request: AddGameRequest, store: State<'_, Mutex<GameStore>>) -> 
         added_at: chrono::Utc::now().to_rfc3339(),
     };
 
-    store.lock().map_err(|_| "Game store lock poisoned".to_string())?.add(&game)
+    state.store.lock().map_err(|_| "Game store lock poisoned".to_string())?.add(&game)
 }
 
 fn validate_executable(path: &str) -> Result<(), String> {
@@ -102,43 +112,92 @@ pub struct RuntimeInfo {
     pub is_installed: bool,
     pub is_mock: bool,
     pub state: String,
+    pub health: String,
     pub install_path: Option<String>,
     pub supported_on_host: bool,
 }
 
 #[tauri::command]
-pub fn list_runtimes(store: State<'_, Mutex<GameStore>>) -> Result<Vec<RuntimeInfo>, String> {
-    let store = store.lock().map_err(|_| "Game store lock poisoned".to_string())?;
-    let installed = store.list_installed_runtimes()?;
+pub fn list_runtimes(state: State<'_, AppState>) -> Result<Vec<RuntimeInfo>, String> {
+    let store = state.store.lock().map_err(|_| "Game store lock poisoned".to_string())?;
+    let mut installed = store.list_installed_runtimes()?;
     let host = HostPlatform::current();
+    let manifest = load_manifest()?;
 
-    // For now, return installed runtimes plus a mock catalog entry.
-    // In a full implementation, this would load from the manifest.
-    let mut result: Vec<RuntimeInfo> = installed
-        .iter()
-        .map(|install| RuntimeInfo {
-            runtime_id: install.runtime_id.clone(),
-            provider_id: install.provider_id.clone(),
-            version: install.version.clone(),
-            display_name: format!("{} {}", install.provider_id, install.version),
-            is_installed: true,
-            is_mock: install.is_mock,
-            state: format!("{:?}", install.state),
-            install_path: Some(install.install_path.clone()),
-            supported_on_host: true,
-        })
-        .collect();
+    // Check each installed runtime for staleness: if the install path no
+    // longer exists on disk, mark it unhealthy in the database.
+    for install in &mut installed {
+        if install.state == RuntimeInstallState::Installed {
+            let path = Path::new(&install.install_path);
+            if !path.exists() {
+                store.update_runtime_state(&install.runtime_id, RuntimeInstallState::Unhealthy)?;
+                install.state = RuntimeInstallState::Unhealthy;
+            } else if install.provider_id == "wine" && !install.is_mock {
+                // For real Wine installations, also run the provider health check.
+                if let Some(release) = manifest
+                    .runtimes
+                    .iter()
+                    .find(|r| format!("{}:{}", r.provider_id, r.release_id) == install.runtime_id)
+                {
+                    let provider = WineProvider::new(state.app_data_dir.clone());
+                    if provider
+                        .health_check(path, &release.expected_layout)
+                        .is_err()
+                    {
+                        store.update_runtime_state(&install.runtime_id, RuntimeInstallState::Unhealthy)?;
+                        install.state = RuntimeInstallState::Unhealthy;
+                    }
+                }
+            }
+        }
+    }
 
-    // Add a mock catalog entry if no runtimes are installed (Windows dev).
-    if result.is_empty() && host.os == crate::runtime::models::HostOs::Windows {
+    let mut result: Vec<RuntimeInfo> = Vec::new();
+
+    // Add all catalog releases from the manifest.
+    for release in &manifest.runtimes {
+        let runtime_id = format!("{}:{}", release.provider_id, release.release_id);
+        let is_installed = installed.iter().any(|i| i.runtime_id == runtime_id);
+        let supported = release.supports(&host);
+        let is_mock = release.provider_id == MockRuntimeProvider::PROVIDER_ID;
+
+        let install = installed.iter().find(|i| i.runtime_id == runtime_id);
+        let state_str = install
+            .map(|i| format!("{:?}", i.state))
+            .unwrap_or_else(|| "Available".into());
+        let health = match install.map(|i| &i.state) {
+            Some(RuntimeInstallState::Installed) => "healthy",
+            Some(RuntimeInstallState::Unhealthy) => "unhealthy",
+            Some(RuntimeInstallState::Failed) => "failed",
+            _ => "not_installed",
+        }
+        .to_string();
+
+        result.push(RuntimeInfo {
+            runtime_id,
+            provider_id: release.provider_id.clone(),
+            version: release.version.clone(),
+            display_name: release.display_name.clone(),
+            is_installed,
+            is_mock,
+            state: state_str,
+            health,
+            install_path: install.map(|i| i.install_path.clone()),
+            supported_on_host: supported,
+        });
+    }
+
+    // On Windows dev host, also show a mock catalog entry if the manifest has no mock releases.
+    if host.os == HostOs::Windows && !manifest.runtimes.iter().any(|r| r.provider_id == "mock") {
         result.push(RuntimeInfo {
             runtime_id: "mock:wine-test-1".into(),
             provider_id: "mock".into(),
             version: "1.0.0".into(),
             display_name: "Wine (simulated) 1.0.0".into(),
-            is_installed: false,
+            is_installed: installed.iter().any(|i| i.runtime_id == "mock:wine-test-1"),
             is_mock: true,
             state: "Available".into(),
+            health: "not_installed".into(),
             install_path: None,
             supported_on_host: true,
         });
@@ -159,14 +218,44 @@ pub struct InstallRuntimeRequest {
 #[tauri::command]
 pub fn install_runtime(
     request: InstallRuntimeRequest,
-    store: State<'_, Mutex<GameStore>>,
+    state: State<'_, AppState>,
 ) -> Result<RuntimeInstallation, String> {
-    let provider = MockRuntimeProvider;
-    let installation = provider
-        .install(&request.runtime_id, &request.version, request.simulate_failure)
-        .map_err(|e| e.to_string())?;
+    let host = HostPlatform::current();
+    let manifest = load_manifest()?;
 
-    let store = store.lock().map_err(|_| "Game store lock poisoned".to_string())?;
+    // Find the release in the manifest.
+    let release = manifest
+        .runtimes
+        .iter()
+        .find(|r| format!("{}:{}", r.provider_id, r.release_id) == request.runtime_id)
+        .ok_or_else(|| format!("Runtime '{}' not found in manifest.", request.runtime_id))?;
+
+    if !release.supports(&host) {
+        return Err(format!(
+            "Runtime '{}' is not compatible with this host ({:?}).",
+            request.runtime_id, host
+        ));
+    }
+
+    let installation = match host.os {
+        HostOs::Windows => {
+            // Windows dev: use mock provider.
+            let provider = MockRuntimeProvider;
+            provider
+                .install(&request.runtime_id, &request.version, request.simulate_failure)
+                .map_err(|e| e.to_string())?
+        }
+        HostOs::Macos => {
+            // macOS: use real Wine provider.
+            let provider = WineProvider::new(state.app_data_dir.clone());
+            provider.install(release).map_err(|e| e.to_string())?
+        }
+        _ => {
+            return Err(format!("Unsupported host OS: {:?}", host.os));
+        }
+    };
+
+    let store = state.store.lock().map_err(|_| "Game store lock poisoned".to_string())?;
     store.register_runtime(&installation)?;
     Ok(installation)
 }
@@ -174,9 +263,9 @@ pub fn install_runtime(
 #[tauri::command]
 pub fn remove_runtime(
     runtime_id: String,
-    store: State<'_, Mutex<GameStore>>,
+    state: State<'_, AppState>,
 ) -> Result<(), String> {
-    let store = store.lock().map_err(|_| "Game store lock poisoned".to_string())?;
+    let store = state.store.lock().map_err(|_| "Game store lock poisoned".to_string())?;
 
     // Check if any games are using this runtime.
     let games_using = store.games_using_runtime(&runtime_id)?;
@@ -188,15 +277,37 @@ pub fn remove_runtime(
         ));
     }
 
+    // Get the runtime record to find its install path and provider.
+    let runtime = store
+        .get_runtime(&runtime_id)?
+        .ok_or_else(|| format!("Runtime '{}' is not installed.", runtime_id))?;
+
+    // Use the appropriate provider to remove files from disk.
+    let host = HostPlatform::current();
+    match (&host.os, runtime.provider_id.as_str()) {
+        (_, "mock") => {
+            // Mock provider: nothing to remove from disk.
+        }
+        (HostOs::Macos, "wine") => {
+            let provider = WineProvider::new(state.app_data_dir.clone());
+            provider
+                .remove(Path::new(&runtime.install_path))
+                .map_err(|e| e.to_string())?;
+        }
+        _ => {
+            // Unknown provider or host — just remove the DB record.
+        }
+    }
+
     store.remove_runtime(&runtime_id)
 }
 
 #[tauri::command]
 pub fn get_game_runtime_selection(
     game_id: String,
-    store: State<'_, Mutex<GameStore>>,
+    state: State<'_, AppState>,
 ) -> Result<Option<RuntimeSelection>, String> {
-    let store = store.lock().map_err(|_| "Game store lock poisoned".to_string())?;
+    let store = state.store.lock().map_err(|_| "Game store lock poisoned".to_string())?;
     store.get_game_runtime_selection(&game_id)
 }
 
@@ -210,9 +321,9 @@ pub struct SetRuntimeSelectionRequest {
 #[tauri::command]
 pub fn set_game_runtime_selection(
     request: SetRuntimeSelectionRequest,
-    store: State<'_, Mutex<GameStore>>,
+    state: State<'_, AppState>,
 ) -> Result<(), String> {
-    let store = store.lock().map_err(|_| "Game store lock poisoned".to_string())?;
+    let store = state.store.lock().map_err(|_| "Game store lock poisoned".to_string())?;
 
     // Verify the runtime is installed.
     let runtime = store
@@ -236,18 +347,18 @@ pub fn set_game_runtime_selection(
 #[tauri::command]
 pub fn clear_game_runtime_selection(
     game_id: String,
-    store: State<'_, Mutex<GameStore>>,
+    state: State<'_, AppState>,
 ) -> Result<(), String> {
-    let store = store.lock().map_err(|_| "Game store lock poisoned".to_string())?;
+    let store = state.store.lock().map_err(|_| "Game store lock poisoned".to_string())?;
     store.clear_game_runtime_selection(&game_id)
 }
 
 #[tauri::command]
 pub fn get_games_using_runtime(
     runtime_id: String,
-    store: State<'_, Mutex<GameStore>>,
+    state: State<'_, AppState>,
 ) -> Result<Vec<String>, String> {
-    let store = store.lock().map_err(|_| "Game store lock poisoned".to_string())?;
+    let store = state.store.lock().map_err(|_| "Game store lock poisoned".to_string())?;
     store.games_using_runtime(&runtime_id)
 }
 
@@ -290,5 +401,11 @@ mod tests {
     fn derives_name_from_executable_filename() {
         assert_eq!(executable_name(r"C:\Games\Example Game\Game.exe").unwrap(), "Game");
         assert_eq!(executable_name("/Applications/game.exe").unwrap(), "game");
+    }
+
+    #[test]
+    fn manifest_loads_and_validates() {
+        let manifest = load_manifest().unwrap();
+        assert!(!manifest.runtimes.is_empty());
     }
 }
